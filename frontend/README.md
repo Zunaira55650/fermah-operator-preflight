@@ -1,0 +1,35 @@
+# Fermah Operator Preflight — Frontend
+
+The React and TypeScript frontend is a responsive dashboard for local operator
+diagnostics. It reads the local API health state and displays the actual
+versioned audit report returned by the Python diagnostic engine. Until a
+successful report is received, diagnostic values remain unassessed.
+
+## Run locally
+
+Start the Python API from the repository root in another terminal:
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m fermah_preflight serve --port 8765
+```
+
+From this directory, start Vite:
+
+```powershell
+$env:FERMAH_PREFLIGHT_API_PORT = "8765"
+npm run dev -- --host 127.0.0.1
+```
+
+Open the local URL printed by Vite. The Vite development server proxies
+same-origin `/api` requests to `127.0.0.1` on the configured API port. Both
+servers are local; diagnostic data is not uploaded. Validate the frontend
+with:
+
+```powershell
+npm run build
+npm run lint
+```
+
+The UI uses the dependencies already listed in `package.json`; icons are inline
+SVGs and no component library is required.
