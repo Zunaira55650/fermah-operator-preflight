@@ -121,7 +121,15 @@ def _request_handler(audit_function: AuditFunction) -> type[BaseHTTPRequestHandl
                 f"127.0.0.1:{port}".casefold(),
                 f"localhost:{port}".casefold(),
             }
-            host = self.headers.get("Host")
+            hosts = self.headers.get_all("Host", [])
+            if len(hosts) > 1:
+                self._reject(
+                    400,
+                    "invalid_request",
+                    "The request headers are invalid.",
+                )
+                return False
+            host = hosts[0] if hosts else None
             origins = self.headers.get_all("Origin", [])
             if (
                 host is None

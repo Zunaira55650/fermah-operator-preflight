@@ -157,6 +157,31 @@ endpoint = "https://telemetry.example.invalid"
         path_open.assert_not_called()
         os_open.assert_not_called()
 
+    def test_file_replaced_before_open_is_rejected_without_parsing_replacement(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.toml"
+            replacement_path = Path(directory) / "replacement.toml"
+            path.write_text('[keystore]\nkey_name = "original"\n', encoding="utf-8")
+            replacement_path.write_text("[invalid\n", encoding="utf-8")
+            real_os_open = os.open
+
+            def replace_before_open(file, flags, *args, **kwargs):
+                os.replace(replacement_path, path)
+                return real_os_open(file, flags, *args, **kwargs)
+
+            with patch(
+                "fermah_preflight.diagnostics.config_audit.os.open",
+                side_effect=replace_before_open,
+            ):
+                results = audit_configuration(path)
+
+        config_file = self.by_id(results, "config.file")
+        self.assertEqual(config_file.status, DiagnosticStatus.WARNING)
+        self.assertIn("changed before it could be read", config_file.explanation)
+        self.assertNotIn("TOML syntax", config_file.title)
+
     def test_unified_audit_does_not_read_a_symbolic_link_target(self) -> None:
         symlink_stat = os.stat_result(
             (stat.S_IFLNK | 0o777, 0, 0, 1, 0, 0, 0, 0, 0, 0)

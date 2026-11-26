@@ -72,6 +72,16 @@ class LocalApiServerTests(unittest.TestCase):
         connection.close()
         return result
 
+    def raw_request(self, request: bytes) -> tuple[int, bytes]:
+        with socket.create_connection(
+            ("127.0.0.1", self.port),
+            timeout=3,
+        ) as connection:
+            connection.sendall(request)
+            response = http.client.HTTPResponse(connection)
+            response.begin()
+            return response.status, response.read()
+
     def test_health_is_loopback_only_and_does_not_enable_cors(self) -> None:
         status, headers, body = self.request("GET", "/api/health")
 
@@ -113,7 +123,7 @@ class LocalApiServerTests(unittest.TestCase):
             timeout=3,
         )
         try:
-            connection.putrequest("POST", "/api/audit")
+            connection.putrequest("POST", "/api/audit", skip_host=True)
             connection.putheader("Host", f"127.0.0.1:{self.port}")
             connection.putheader("Content-Type", "application/json")
             connection.putheader("Content-Length", "4")
@@ -177,6 +187,74 @@ class LocalApiServerTests(unittest.TestCase):
         self.assertEqual(json.loads(origin_body)["error"], "forbidden_origin")
         self.assertEqual(host_status, 403)
         self.assertEqual(json.loads(host_body)["error"], "forbidden_origin")
+        self.audit.assert_not_called()
+
+    def test_duplicate_host_headers_are_rejected_without_running_audit(self) -> None:
+        valid_host = f"127.0.0.1:{self.port}"
+        invalid_host = f"attacker.invalid:{self.port}"
+
+        for hosts in ((valid_host, invalid_host), (invalid_host, valid_host)):
+            with self.subTest(hosts=hosts):
+                status, body = self.raw_request(
+                    (
+                        f"POST /api/audit HTTP/1.1\r\n"
+                        f"Host: {hosts[0]}\r\n"
+                        f"Host: {hosts[1]}\r\n"
+                        "Content-Type: application/json\r\n"
+                        "Content-Length: 2\r\n"
+                        "Connection: close\r\n"
+                        "\r\n"
+                        "{}"
+                    ).encode("ascii")
+                )
+
+                self.assertEqual(status, 400)
+                self.assertEqual(
+                    json.loads(body),
+                    {
+                        "error": "invalid_request",
+                        "message": "The request headers are invalid.",
+                    },
+                )
+                self.audit.assert_not_called()
+
+    def test_duplicate_origin_headers_are_rejected_without_running_audit(self) -> None:
+        status, body = self.raw_request(
+            (
+                f"POST /api/audit HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{self.port}\r\n"
+                "Origin: http://127.0.0.1:5173\r\n"
+                "Origin: https://untrusted.example\r\n"
+                "Content-Type: application/json\r\n"
+                "Content-Length: 2\r\n"
+                "Connection: close\r\n"
+                "\r\n"
+                "{}"
+            ).encode("ascii")
+        )
+
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["error"], "forbidden_origin")
+        self.audit.assert_not_called()
+
+    def test_conflicting_content_length_headers_are_rejected_without_running_audit(
+        self,
+    ) -> None:
+        status, body = self.raw_request(
+            (
+                f"POST /api/audit HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{self.port}\r\n"
+                "Content-Type: application/json\r\n"
+                "Content-Length: 2\r\n"
+                "Content-Length: 3\r\n"
+                "Connection: close\r\n"
+                "\r\n"
+                "{}"
+            ).encode("ascii")
+        )
+
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid_request")
         self.audit.assert_not_called()
 
     def test_server_errors_are_generic_and_do_not_leak_exception_details(self) -> None:

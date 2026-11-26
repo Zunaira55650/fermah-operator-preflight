@@ -100,6 +100,11 @@ def _read_config_bytes(config_path: Path) -> bytes:
             raise _ConfigFileRejected(
                 "The selected configuration path is not a regular file; it was not read."
             )
+        if not os.path.samestat(metadata, opened_metadata):
+            raise _ConfigFileRejected(
+                "The selected configuration file changed before it could be read; "
+                "its contents were not read."
+            )
         if opened_metadata.st_size > MAX_CONFIG_FILE_BYTES:
             raise _ConfigFileRejected(
                 "The configuration file exceeds the 1 MiB audit limit; "
