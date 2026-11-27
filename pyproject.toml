@@ -27,4 +27,4 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-fermah_preflight = ["web/*", "web/assets/*"]
+fermah_preflight = ["THIRD_PARTY_NOTICES.txt", "web/*", "web/assets/*"]
