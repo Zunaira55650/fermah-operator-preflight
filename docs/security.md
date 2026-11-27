@@ -69,23 +69,28 @@ exclusive-create mode; an existing report is never replaced.
 
 ## Local API and dashboard
 
-The `serve --port <port>` command starts the Python standard-library API on
-`127.0.0.1` only. It has no option to bind to a non-loopback interface.
+The `serve --port <port>` command starts the API-only server, while
+`dashboard --port <port>` starts the API with packaged frontend files. Both use
+the Python standard library, bind to `127.0.0.1` only, and have no option to
+bind to a non-loopback interface.
 `GET /api/health` exposes only a basic health state. `POST /api/audit` accepts
 only `{}` and runs the shared audit orchestrator in-process; it does not
 accept shell commands, a configuration path, or arbitrary parameters. The
 default configuration file is used. There is no API report-file output.
+Dashboard mode serves only the packaged index and supported static asset
+types. URL path segments are decoded and validated before lookup through
+`importlib.resources`; traversal paths and directory listings are rejected.
 
 The request body is limited to 4096 bytes. Active connections are capped at 32,
 and each connection has a five-second socket timeout for stalled request lines,
 headers, or bodies. Excess connections are closed without starting handler
 threads. Malformed JSON, unexpected request
-fields, non-loopback `Host` values, and browser `Origin` values other than
-`http://127.0.0.1:5173` or `http://localhost:5173` are rejected. No wildcard
-CORS headers are sent. Vite binds to `127.0.0.1:5173` and proxies API requests
-to `127.0.0.1` at the configured API port, keeping browser requests
-same-origin. Do not expose or tunnel either development server to an
-untrusted network.
+fields, non-loopback `Host` values, and untrusted browser `Origin` values are
+rejected. The two exact Vite development origins remain allowed; dashboard
+mode also accepts only an Origin that exactly matches the validated loopback
+Host and configured port. No wildcard CORS headers are sent. Vite binds to
+`127.0.0.1:5173` and proxies API requests to `127.0.0.1` at the configured API
+port. Do not expose or tunnel either local server to an untrusted network.
 
 Only one audit runs at a time; a concurrent audit request receives `409`.
 Unexpected exceptions are logged with their type only and return a generic
@@ -97,8 +102,8 @@ compatibility, security, or readiness. Health polling and audits remain on
 the local Vite-to-loopback path. No analytics, external network requests, or
 data uploads are used.
 
-For exact two-terminal startup commands, see the root [README](../README.md)
-and [development guide](../DEVELOPMENT.md).
+For dashboard and development startup commands, see the root
+[README](../README.md) and [development guide](../DEVELOPMENT.md).
 
 ## Exit and status semantics
 

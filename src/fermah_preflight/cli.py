@@ -1,11 +1,17 @@
 import argparse
 from collections.abc import Sequence
+import errno
 from pathlib import Path
 import sys
 
 from . import __version__
 from .audit import build_system_inventory_runner, run_unified_audit
-from .api_server import DEFAULT_API_PORT, serve_api
+from .api_server import (
+    DEFAULT_API_PORT,
+    FrontendAssetsUnavailableError,
+    serve_api,
+    serve_dashboard,
+)
 from .diagnostics import (
     DiagnosticRunner,
     DiagnosticResult,
@@ -113,6 +119,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_API_PORT,
         help=f"loopback API port (default: {DEFAULT_API_PORT})",
     )
+    dashboard_parser = subparsers.add_parser(
+        "dashboard",
+        help="serve the packaged dashboard and API on 127.0.0.1",
+        description="Run the packaged local dashboard and API without exposing them to the network.",
+    )
+    dashboard_parser.add_argument(
+        "--port",
+        type=_parse_port,
+        default=DEFAULT_API_PORT,
+        help=f"loopback dashboard port (default: {DEFAULT_API_PORT})",
+    )
     return parser
 
 
@@ -180,6 +197,30 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"error: could not start the loopback API ({type(error).__name__})",
                 file=sys.stderr,
             )
+            return 2
+        return 0
+    if args.command == "dashboard":
+        try:
+            serve_dashboard(args.port)
+        except FrontendAssetsUnavailableError:
+            print(
+                "error: packaged frontend assets are missing; build the frontend "
+                "before starting the dashboard",
+                file=sys.stderr,
+            )
+            return 2
+        except OSError as error:
+            if error.errno == errno.EADDRINUSE:
+                print(
+                    f"error: dashboard port {args.port} is already in use",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"error: could not start the local dashboard "
+                    f"({type(error).__name__})",
+                    file=sys.stderr,
+                )
             return 2
         return 0
     if args.command == "config-check":

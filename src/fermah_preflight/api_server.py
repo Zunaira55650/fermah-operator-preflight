@@ -2,11 +2,15 @@
 
 import json
 import logging
+import signal
 import socket
 import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from types import FrameType
 from typing import cast
+from urllib.parse import unquote, urlsplit
 
 from .audit import run_unified_audit
 from .diagnostics.model import DiagnosticResult
@@ -23,12 +27,94 @@ ALLOWED_BROWSER_ORIGINS = frozenset(
         "http://localhost:5173",
     }
 )
+_STATIC_CONTENT_TYPES = {
+    ".css": "text/css; charset=utf-8",
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+}
 
 AuditFunction = Callable[
     [],
     tuple[tuple[DiagnosticResult, ...], AuditSections],
 ]
 _LOGGER = logging.getLogger(__name__)
+
+
+class FrontendAssetsUnavailableError(RuntimeError):
+    """Raised when a dashboard launch has no complete packaged frontend."""
+
+
+def _frontend_assets_available() -> bool:
+    try:
+        web_root = resources.files("fermah_preflight").joinpath("web")
+        if not web_root.joinpath("index.html").is_file():
+            return False
+        assets = web_root.joinpath("assets")
+        if not assets.is_dir():
+            return False
+        available_types = {
+            asset.name.rsplit(".", 1)[-1]
+            for asset in assets.iterdir()
+            if asset.is_file()
+        }
+        return {"css", "js"}.issubset(available_types)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _handle_sigterm(_signum: int, _frame: FrameType | None) -> None:
+    raise KeyboardInterrupt
+
+
+def _read_frontend_asset(request_target: str) -> tuple[bytes, str] | None:
+    if not request_target.startswith("/") or request_target.startswith("//"):
+        return None
+
+    try:
+        path = unquote(urlsplit(request_target).path, errors="strict")
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if (
+        not path.startswith("/")
+        or path.startswith("//")
+        or "\\" in path
+        or "\x00" in path
+    ):
+        return None
+
+    if path == "/":
+        segments = ("index.html",)
+    else:
+        segments = tuple(path[1:].split("/"))
+    if any(
+        not segment
+        or segment in {".", ".."}
+        or not segment.isascii()
+        or not all(character.isalnum() or character in "._-" for character in segment)
+        for segment in segments
+    ):
+        return None
+
+    extension = "." + segments[-1].rsplit(".", 1)[-1].lower()
+    if not (
+        segments == ("index.html",)
+        or (len(segments) == 1 and extension == ".svg")
+        or (
+            len(segments) == 2
+            and segments[0] == "assets"
+            and extension in {".css", ".js", ".svg"}
+        )
+    ):
+        return None
+
+    asset = resources.files("fermah_preflight").joinpath("web", *segments)
+    try:
+        if not asset.is_file():
+            return None
+        return asset.read_bytes(), _STATIC_CONTENT_TYPES[extension]
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+        return None
 
 
 class LocalApiServer(ThreadingHTTPServer):
@@ -72,7 +158,11 @@ class LocalApiServer(ThreadingHTTPServer):
             self._connection_slots.release()
 
 
-def _request_handler(audit_function: AuditFunction) -> type[BaseHTTPRequestHandler]:
+def _request_handler(
+    audit_function: AuditFunction,
+    *,
+    serve_frontend: bool = False,
+) -> type[BaseHTTPRequestHandler]:
     class ApiRequestHandler(BaseHTTPRequestHandler):
         server_version = "FermahPreflight"
         sys_version = ""
@@ -84,9 +174,14 @@ def _request_handler(audit_function: AuditFunction) -> type[BaseHTTPRequestHandl
         def _local_server(self) -> LocalApiServer:
             return cast(LocalApiServer, self.server)
 
-        def _send_bytes(self, status_code: int, body: bytes) -> None:
+        def _send_bytes(
+            self,
+            status_code: int,
+            body: bytes,
+            content_type: str = "application/json; charset=utf-8",
+        ) -> None:
             self.send_response(status_code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -131,6 +226,12 @@ def _request_handler(audit_function: AuditFunction) -> type[BaseHTTPRequestHandl
                 return False
             host = hosts[0] if hosts else None
             origins = self.headers.get_all("Origin", [])
+            same_origin = (
+                serve_frontend
+                and host is not None
+                and bool(origins)
+                and origins[0] == f"http://{host.casefold()}"
+            )
             if (
                 host is None
                 or host.casefold() not in allowed_hosts
@@ -138,6 +239,7 @@ def _request_handler(audit_function: AuditFunction) -> type[BaseHTTPRequestHandl
                 or (
                     origins
                     and origins[0] not in ALLOWED_BROWSER_ORIGINS
+                    and not same_origin
                 )
             ):
                 self._reject(
@@ -151,10 +253,30 @@ def _request_handler(audit_function: AuditFunction) -> type[BaseHTTPRequestHandl
         def do_GET(self) -> None:
             if not self._validate_local_request():
                 return
-            if self.path != "/api/health":
+            if self.path == "/api/health":
+                self._send_json(200, {"status": "ok"})
+                return
+            if not serve_frontend:
                 self._reject(404, "not_found", "The requested API route was not found.")
                 return
-            self._send_json(200, {"status": "ok"})
+            try:
+                frontend_asset = _read_frontend_asset(self.path)
+            except OSError as error:
+                _LOGGER.error(
+                    "Packaged frontend resource failed (%s)",
+                    type(error).__name__,
+                )
+                self._reject(
+                    500,
+                    "frontend_unavailable",
+                    "The requested frontend resource could not be served.",
+                )
+                return
+            if frontend_asset is None:
+                self._reject(404, "not_found", "The requested API route was not found.")
+                return
+            body, content_type = frontend_asset
+            self._send_bytes(200, body, content_type)
 
         def do_POST(self) -> None:
             if not self._validate_local_request():
@@ -259,13 +381,14 @@ def create_server(
     port: int = DEFAULT_API_PORT,
     *,
     audit_function: AuditFunction = run_unified_audit,
+    serve_frontend: bool = False,
 ) -> LocalApiServer:
     """Create the API server on IPv4 loopback; port zero is reserved for tests."""
     if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
         raise ValueError("port must be an integer between 0 and 65535")
     return LocalApiServer(
         (API_HOST, port),
-        _request_handler(audit_function),
+        _request_handler(audit_function, serve_frontend=serve_frontend),
     )
 
 
@@ -277,3 +400,28 @@ def serve_api(port: int = DEFAULT_API_PORT) -> None:
             server.serve_forever()
         except KeyboardInterrupt:
             print("\nStopping Fermah Operator Preflight API.")
+
+
+def serve_dashboard(port: int = DEFAULT_API_PORT) -> None:
+    """Serve the packaged dashboard and API on 127.0.0.1 until interrupted."""
+    if not _frontend_assets_available():
+        raise FrontendAssetsUnavailableError(
+            "The packaged frontend index, JavaScript, or CSS assets are missing."
+        )
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError("The dashboard server must run in the main thread.")
+
+    previous_sigterm_handler = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+    try:
+        with create_server(port, serve_frontend=True) as server:
+            print(
+                "Fermah Operator Preflight dashboard listening at "
+                f"http://{API_HOST}:{server.server_port}/"
+            )
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                print("\nStopping Fermah Operator Preflight dashboard.")
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm_handler)

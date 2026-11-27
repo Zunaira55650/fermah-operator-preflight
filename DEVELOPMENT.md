@@ -87,7 +87,8 @@
 
 For operating-system prerequisites, clean installation commands, CLI usage,
 dashboard startup, report interpretation, troubleshooting, and stopping both
-services, follow the [README installation and setup guide](README.md#install).
+services, follow the
+[README installation and setup guide](README.md#install-on-ubuntu-from-a-supplied-wheel).
 The README is the source of truth for the supported local ports and
 environment-variable settings.
 

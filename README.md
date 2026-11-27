@@ -43,12 +43,148 @@ download packages from the Python and npm package registries; after
 installation, the API and dashboard bind to loopback and do not send reports
 to a remote service.
 
-## Prerequisites
+## Install on Ubuntu from a supplied wheel
+
+This is the end-user workflow. Ask the project maintainer or your organization
+for the built `.whl` file and place it in `~/Downloads`. This guide does not
+assume a GitHub release or provide a download URL.
+
+The installed wheel includes the dashboard files. **End users do not need
+Node.js or npm**; those tools are needed only by maintainers when building the
+frontend and release wheel.
+
+These are generic Linux instructions, not a claim of native Ubuntu support.
+The only Ubuntu test recorded here was Ubuntu 26.04.1 under WSL2; native Ubuntu
+testing has not been completed. The project also does not verify official
+Fermah compatibility or certify operator readiness.
+
+### What you need
+
+- Ubuntu and a terminal.
+- Python 3.10 or newer, plus `venv` and `pip`.
+- The wheel file supplied by your maintainer.
+- Internet access may be needed during installation to fetch Python
+  dependencies. Python 3.10 requires the `tomli` compatibility dependency;
+  Python 3.11 and newer use the standard-library TOML parser.
+
+On Ubuntu, install Python and the virtual-environment tools if they are not
+already available:
+
+```sh
+sudo apt update
+sudo apt install python3 python3-venv python3-pip
+```
+
+Check that the selected Python is 3.10 or newer:
+
+```sh
+python3 --version
+```
+
+### Install and start
+
+Open a terminal and run the following. The wheel filename shown is for the
+current project version; if your maintainer supplied a differently named
+wheel, use its exact filename in the install command.
+
+```sh
+cd "$HOME/Downloads"
+mkdir -p "$HOME/.venvs"
+python3 -m venv "$HOME/.venvs/fermah-preflight"
+source "$HOME/.venvs/fermah-preflight/bin/activate"
+python -m pip install "./fermah_operator_preflight-0.1.0-py3-none-any.whl"
+fermah-preflight dashboard
+```
+
+Keep the terminal open while the dashboard is running. Open
+<http://127.0.0.1:8765> in your browser. To stop the dashboard, return to that
+terminal and press **Ctrl+C**.
+
+### Common installation problems
+
+- **`venv` or `ensurepip` is unavailable:** install `python3-venv` and
+  `python3-pip` with the Ubuntu commands above, then recreate the environment.
+- **The wheel file cannot be found:** check that it is in `~/Downloads` and
+  that the install command uses its exact filename.
+- **Python is older than 3.10:** select or install Python 3.10 or newer, then
+  create the virtual environment with that interpreter.
+- **`fermah-preflight: command not found`:** activate the environment again
+  with `source "$HOME/.venvs/fermah-preflight/bin/activate"` and confirm the
+  installation completed.
+- **The dashboard reports missing packaged frontend assets:** the supplied
+  wheel was built without its frontend. Ask the maintainer for a correctly
+  built wheel; end users do not need to install Node.js or build the frontend.
+- **Port 8765 is already in use:** start with
+  `fermah-preflight dashboard --port 8877` and open
+  <http://127.0.0.1:8877> instead.
+
+## Maintainer: build and verify a release wheel
+
+Run this workflow from the repository root. It builds the frontend into the
+Python package before producing the wheel. The maintainer needs Python 3.10 or
+newer, `pip`, Node.js satisfying `^20.19.0 || >=22.12.0`, and the `npm`
+version supplied with that Node.js installation. Building may require
+internet access to download frontend and Python build dependencies.
+
+```sh
+cd frontend
+npm ci
+npm run build
+cd ..
+python3 -m pip wheel --no-deps --wheel-dir dist .
+```
+
+Verify that the wheel contains the dashboard entry page, the neutral favicon,
+and generated JavaScript and CSS assets before distributing it:
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+from zipfile import ZipFile
+
+wheels = list(Path("dist").glob("fermah_operator_preflight-*.whl"))
+if len(wheels) != 1:
+    raise SystemExit(f"Expected one project wheel in dist/, found {len(wheels)}")
+
+wheel = wheels[0]
+with ZipFile(wheel) as archive:
+    contents = set(archive.namelist())
+
+required = {
+    "fermah_preflight/web/index.html",
+    "fermah_preflight/web/preflight.svg",
+}
+missing = required - contents
+web_assets = [
+    name for name in contents
+    if name.startswith("fermah_preflight/web/assets/")
+]
+if missing or not any(name.endswith(".js") for name in web_assets) or not any(
+    name.endswith(".css") for name in web_assets
+):
+    raise SystemExit(
+        f"Wheel is missing dashboard files: {sorted(missing)}; "
+        f"web assets found: {sorted(web_assets)}"
+    )
+
+print(f"Verified dashboard files in {wheel}:")
+for name in sorted(required | set(web_assets)):
+    if name in contents:
+        print(f"  {name}")
+PY
+```
+
+Distribute only the verified wheel. End users should follow the Ubuntu
+installation steps above; they do not need Node.js or npm.
+
+## Prerequisites for source/development installs
 
 - A copy of this project and a terminal opened at the project root (the folder
   containing `pyproject.toml`).
 - Python 3.10 or newer with `venv` and `pip`.
-- Node.js satisfying `^20.19.0 || >=22.12.0`, with `npm`.
+- For frontend development or release builds, Node.js satisfying
+  `^20.19.0 || >=22.12.0`, with `npm`. Users running a built Python package do
+  not need Node.js or npm.
 - Windows users need PowerShell. Linux users need a POSIX-compatible shell.
 - NVIDIA, CUDA, Docker, OpenTelemetry Collector, and systemd tools are
   optional inventory sources; they are not required to install or run the
@@ -58,7 +194,7 @@ The Linux diagnostic target and Windows development limitations above are
 intentional. The project does not yet verify readiness against authoritative
 Fermah hardware, software, or configuration requirements.
 
-## Install
+## Install from source for development
 
 Run these commands from the project root. Confirm that the reported Python
 version is 3.10 or newer before creating the virtual environment.
@@ -100,7 +236,24 @@ the venv component provided for that Python by your Linux distribution, then
 repeat the setup. `npm ci` installs the exact frontend dependencies recorded
 in `frontend/package-lock.json`; do not replace it with an unpinned install.
 
-## Start the dashboard
+Build the packageable frontend from `frontend/` with `npm run build`. This
+places the generated static assets in the Python package; run this before
+building a wheel. Node.js and npm are build-time dependencies only.
+
+## Start the packaged dashboard
+
+After installing a package built with the frontend assets, run:
+
+```sh
+fermah-preflight dashboard
+```
+
+The command starts the API and packaged dashboard together on
+`http://127.0.0.1:8765/`. Use `--port 8877` to select another port. It reports
+an error if the packaged frontend is missing or the port is occupied. The
+server remains loopback-only.
+
+## Run the dashboard in development mode
 
 Use two terminals at the project root. The API listens on `127.0.0.1:8765` by
 default; Vite serves the dashboard at `127.0.0.1:5173` and proxies `/api` to
@@ -220,8 +373,9 @@ report-file errors.
 - **Dashboard says the API is disconnected:** keep the API terminal running,
   check its listening message and open `http://127.0.0.1:8765/api/health`.
   Ensure `FERMAH_PREFLIGHT_API_PORT` matches the API's `--port`.
-- **API port 8765 is already in use:** choose another port for `serve --port`
-  and set the same `FERMAH_PREFLIGHT_API_PORT` in the frontend terminal.
+- **API/dashboard port 8765 is already in use:** choose another port for
+  `serve --port` or `dashboard --port`. In development, also set the same
+  `FERMAH_PREFLIGHT_API_PORT` in the frontend terminal.
 - **Vite cannot start on port 5173:** free that port before starting Vite.
   The API's browser-origin allowlist and Vite configuration use port 5173.
 - **Configuration is reported missing or unavailable:** this does not block

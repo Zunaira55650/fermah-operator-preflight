@@ -75,13 +75,18 @@ report explicitly does not establish complete operator readiness.
 
 ## Local API contract
 
-Run the API with `python -m fermah_preflight serve --port 8765`. The port is
-configurable, but the server has no host override and binds only to
-`127.0.0.1`. It provides:
+Run the API-only server with `python -m fermah_preflight serve --port 8765`.
+Run the packaged dashboard and API together with
+`python -m fermah_preflight dashboard --port 8765`. Both commands use the same
+standard-library server, accept a configurable port, and bind only to
+`127.0.0.1`. The packaged dashboard command serves the frontend built into the
+Python package; Node.js is needed only for development or release builds. The
+API provides:
 
 - `GET /api/health`: a minimal local health response.
 - `POST /api/audit`: accepts only the empty JSON object `{}` and returns the
   existing unified audit report with schema version `1.0`.
+- `GET /` and packaged asset paths: served only by the `dashboard` command.
 
 The API uses the same `run_unified_audit()` function as the CLI. The HTTP
 request does not accept a configuration path, shell command, or arbitrary
@@ -95,10 +100,12 @@ exception type but not its message.
 
 Vite runs on `127.0.0.1:5173` and proxies `/api` to
 `http://127.0.0.1:<FERMAH_PREFLIGHT_API_PORT>` (default port `8765`). The API
-validates the loopback `Host` and accepts browser `Origin` headers only from
-`http://127.0.0.1:5173` and `http://localhost:5173`. It does not enable
-wildcard CORS. This is a local development interface, not a remotely
-accessible service or deployment architecture.
+validates loopback `Host` values and preserves the exact Vite development
+origins `http://127.0.0.1:5173` and `http://localhost:5173`. In dashboard mode,
+it additionally accepts only the exact same-origin HTTP Origin matching the
+validated loopback Host and configured port. It does not enable wildcard
+CORS. Both modes are local interfaces, not remotely accessible services or a
+deployment architecture.
 
 ## Report contract
 

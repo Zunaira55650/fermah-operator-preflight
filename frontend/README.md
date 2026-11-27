@@ -31,5 +31,9 @@ npm run build
 npm run lint
 ```
 
+For a packaged production dashboard, `npm run build` writes the static bundle
+into the Python package resource directory. The installed Python application
+serves those files with the API; end users do not need Node.js or npm.
+
 The UI uses the dependencies already listed in `package.json`; icons are inline
 SVGs and no component library is required.

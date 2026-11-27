@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import io
 import json
 import platform
@@ -8,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from fermah_preflight.api_server import DEFAULT_API_PORT, FrontendAssetsUnavailableError
 from fermah_preflight.cli import main
 from fermah_preflight.diagnostics import DiagnosticResult, DiagnosticStatus
 
@@ -30,6 +32,54 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(exit_info.exception.code, 0)
         self.assertIn("usage:", output.getvalue())
+
+    def test_dashboard_command_starts_with_default_or_selected_port(self) -> None:
+        for arguments, expected_port in (
+            (["dashboard"], DEFAULT_API_PORT),
+            (["dashboard", "--port", "9876"], 9876),
+        ):
+            with self.subTest(arguments=arguments):
+                with patch("fermah_preflight.cli.serve_dashboard") as serve_dashboard:
+                    self.assertEqual(main(arguments), 0)
+                serve_dashboard.assert_called_once_with(expected_port)
+
+    def test_dashboard_reports_missing_packaged_frontend_assets(self) -> None:
+        error = io.StringIO()
+        with (
+            patch(
+                "fermah_preflight.cli.serve_dashboard",
+                side_effect=FrontendAssetsUnavailableError(),
+            ),
+            contextlib.redirect_stderr(error),
+        ):
+            result = main(["dashboard"])
+
+        self.assertEqual(result, 2)
+        self.assertIn("packaged frontend assets are missing", error.getvalue())
+
+    def test_dashboard_reports_an_occupied_port_clearly(self) -> None:
+        error = io.StringIO()
+        with (
+            patch(
+                "fermah_preflight.cli.serve_dashboard",
+                side_effect=OSError(errno.EADDRINUSE, "Address already in use"),
+            ),
+            contextlib.redirect_stderr(error),
+        ):
+            result = main(["dashboard", "--port", "9876"])
+
+        self.assertEqual(result, 2)
+        self.assertIn("dashboard port 9876 is already in use", error.getvalue())
+
+    def test_existing_serve_command_still_uses_api_only_server(self) -> None:
+        with (
+            patch("fermah_preflight.cli.serve_api") as serve_api,
+            patch("fermah_preflight.cli.serve_dashboard") as serve_dashboard,
+        ):
+            self.assertEqual(main(["serve"]), 0)
+
+        serve_api.assert_called_once_with(DEFAULT_API_PORT)
+        serve_dashboard.assert_not_called()
 
     def test_scan_reports_actual_host_facts_and_does_not_claim_readiness(self) -> None:
         output = io.StringIO()

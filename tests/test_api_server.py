@@ -1,5 +1,8 @@
+import contextlib
 import http.client
+import io
 import json
+import signal
 import socket
 import tempfile
 import threading
@@ -7,7 +10,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from fermah_preflight.api_server import create_server
+from fermah_preflight.api_server import (
+    FrontendAssetsUnavailableError,
+    create_server,
+    serve_dashboard,
+)
 from fermah_preflight.audit import run_unified_audit
 from fermah_preflight.diagnostics import DiagnosticResult, DiagnosticStatus
 
@@ -46,7 +53,11 @@ class LocalApiServerTests(unittest.TestCase):
             "security_audit": ("Security audit", (self.results[2],)),
         }
         self.audit = Mock(return_value=(self.results, self.sections))
-        self.server = create_server(0, audit_function=self.audit)
+        self.server = create_server(
+            0,
+            audit_function=self.audit,
+            serve_frontend=True,
+        )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.port = self.server.server_port
@@ -82,6 +93,19 @@ class LocalApiServerTests(unittest.TestCase):
             response.begin()
             return response.status, response.read()
 
+    def frontend_resources(self, files: dict[str, bytes]):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        package_root = Path(temporary.name)
+        for relative_path, content in files.items():
+            resource_path = package_root.joinpath(*relative_path.split("/"))
+            resource_path.parent.mkdir(parents=True, exist_ok=True)
+            resource_path.write_bytes(content)
+        return patch(
+            "fermah_preflight.api_server.resources.files",
+            return_value=package_root,
+        )
+
     def test_health_is_loopback_only_and_does_not_enable_cors(self) -> None:
         status, headers, body = self.request("GET", "/api/health")
 
@@ -92,6 +116,248 @@ class LocalApiServerTests(unittest.TestCase):
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
         self.assertIsNone(headers.get("Access-Control-Allow-Origin"))
         self.audit.assert_not_called()
+
+    def test_create_server_defaults_to_api_only_mode(self) -> None:
+        server = create_server(0, audit_function=self.audit)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                server.server_port,
+                timeout=3,
+            )
+            try:
+                connection.request("GET", "/")
+                response = connection.getresponse()
+                body = response.read()
+            finally:
+                connection.close()
+
+            self.assertEqual(response.status, 404)
+            self.assertEqual(json.loads(body)["error"], "not_found")
+
+            connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                server.server_port,
+                timeout=3,
+            )
+            try:
+                connection.request(
+                    "POST",
+                    "/api/audit",
+                    body=b"{}",
+                    headers={
+                        "Content-Type": "application/json",
+                        "Origin": f"http://127.0.0.1:{server.server_port}",
+                    },
+                )
+                response = connection.getresponse()
+                body = response.read()
+            finally:
+                connection.close()
+
+            self.assertEqual(response.status, 403)
+            self.assertEqual(json.loads(body)["error"], "forbidden_origin")
+            self.audit.assert_not_called()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_production_same_origin_requests_and_vite_origins_are_allowed(self) -> None:
+        for hostname in ("127.0.0.1", "localhost"):
+            with self.subTest(hostname=hostname):
+                self.audit.reset_mock()
+                host = f"{hostname}:{self.port}"
+                status, _, _ = self.request(
+                    "POST",
+                    "/api/audit",
+                    body=b"{}",
+                    headers={
+                        "Host": host,
+                        "Origin": f"http://{host}",
+                        "Content-Type": "application/json",
+                    },
+                )
+
+                self.assertEqual(status, 200)
+                self.audit.assert_called_once_with()
+
+        self.audit.reset_mock()
+        status, _, _ = self.request(
+            "POST",
+            "/api/audit",
+            body=b"{}",
+            headers={
+                "Content-Type": "application/json",
+                "Origin": "http://localhost:5173",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.audit.assert_called_once_with()
+
+    def test_production_origin_must_match_the_request_host(self) -> None:
+        status, _, body = self.request(
+            "POST",
+            "/api/audit",
+            body=b"{}",
+            headers={
+                "Host": f"127.0.0.1:{self.port}",
+                "Origin": f"http://localhost:{self.port}",
+                "Content-Type": "application/json",
+            },
+        )
+
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["error"], "forbidden_origin")
+        self.audit.assert_not_called()
+
+    def test_frontend_root_and_packaged_asset_types_are_served(self) -> None:
+        files = {
+            "web/index.html": b"<html>dashboard</html>",
+            "web/favicon.svg": b"<svg>favicon</svg>",
+            "web/assets/app.css": b"body { color: red; }",
+            "web/assets/app.js": b"console.log('dashboard');",
+            "web/assets/icon.svg": b"<svg>icon</svg>",
+        }
+        with self.frontend_resources(files):
+            root_status, root_headers, root_body = self.request("GET", "/")
+            self.assertEqual(root_status, 200)
+            self.assertEqual(root_headers.get_content_type(), "text/html")
+            self.assertEqual(root_body, files["web/index.html"])
+            self.assertEqual(root_headers["X-Content-Type-Options"], "nosniff")
+            self.assertIsNone(root_headers.get("Access-Control-Allow-Origin"))
+
+            for path, relative_path, content_type in (
+                ("/favicon.svg", "web/favicon.svg", "image/svg+xml"),
+                ("/assets/app.css", "web/assets/app.css", "text/css"),
+                ("/assets/app.js", "web/assets/app.js", "text/javascript"),
+                ("/assets/icon.svg", "web/assets/icon.svg", "image/svg+xml"),
+            ):
+                with self.subTest(path=path):
+                    status, headers, body = self.request("GET", path)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(headers.get_content_type(), content_type)
+                    self.assertEqual(body, files[relative_path])
+
+        self.audit.assert_not_called()
+
+    def test_missing_frontend_assets_and_directories_are_not_listed(self) -> None:
+        with self.frontend_resources(
+            {
+                "web/index.html": b"<html>dashboard</html>",
+                "web/assets/config.json": b'{"private":true}',
+            }
+        ):
+            for path in (
+                "/assets/missing.js",
+                "/assets/",
+                "/assets/config.json",
+            ):
+                with self.subTest(path=path):
+                    status, _, body = self.request("GET", path)
+                    self.assertEqual(status, 404)
+                    self.assertEqual(json.loads(body)["error"], "not_found")
+
+        self.audit.assert_not_called()
+
+    def test_static_paths_cannot_traverse_outside_packaged_resources(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            package_root = Path(directory)
+            web_root = package_root / "web"
+            (web_root / "assets").mkdir(parents=True)
+            secret = b"outside-packaged-resource"
+            (package_root / "secret.svg").write_bytes(secret)
+
+            with patch(
+                "fermah_preflight.api_server.resources.files",
+                return_value=package_root,
+            ):
+                for path in (
+                    "/../secret.svg",
+                    "/%2e%2e/secret.svg",
+                    "/assets/%2e%2e/secret.svg",
+                    "/assets/%252e%252e/secret.svg",
+                    "/assets%2f..%2fsecret.svg",
+                    "/%5c..%5csecret.svg",
+                    "//secret.svg",
+                ):
+                    with self.subTest(path=path):
+                        status, body = self.raw_request(
+                            (
+                                f"GET {path} HTTP/1.1\r\n"
+                                f"Host: 127.0.0.1:{self.port}\r\n"
+                                "Connection: close\r\n"
+                                "\r\n"
+                            ).encode("ascii")
+                        )
+                        self.assertEqual(status, 404)
+                        self.assertNotIn(secret, body)
+
+        self.audit.assert_not_called()
+
+    def test_untrusted_origin_cannot_read_frontend_resources(self) -> None:
+        files = {"web/index.html": b"<html>dashboard</html>"}
+        with self.frontend_resources(files):
+            status, _, body = self.request(
+                "GET",
+                "/",
+                headers={"Origin": "https://untrusted.example"},
+            )
+
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["error"], "forbidden_origin")
+        self.audit.assert_not_called()
+
+    def test_dashboard_startup_requires_packaged_assets(self) -> None:
+        with (
+            patch(
+                "fermah_preflight.api_server._frontend_assets_available",
+                return_value=False,
+            ),
+            patch("fermah_preflight.api_server.create_server") as create_server_mock,
+        ):
+            with self.assertRaises(FrontendAssetsUnavailableError):
+                serve_dashboard(0)
+
+        create_server_mock.assert_not_called()
+
+    def test_dashboard_sigterm_prints_url_and_closes_server(self) -> None:
+        created_servers = []
+
+        def create_test_server(*args, **kwargs):
+            server = create_server(*args, **kwargs)
+            created_servers.append(server)
+            return server
+
+        previous_handler = signal.getsignal(signal.SIGTERM)
+        output = io.StringIO()
+        with (
+            patch(
+                "fermah_preflight.api_server._frontend_assets_available",
+                return_value=True,
+            ),
+            patch(
+                "fermah_preflight.api_server.create_server",
+                side_effect=create_test_server,
+            ),
+            patch(
+                "fermah_preflight.api_server.LocalApiServer.serve_forever",
+                side_effect=lambda: signal.raise_signal(signal.SIGTERM),
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            serve_dashboard(0)
+
+        self.assertEqual(len(created_servers), 1)
+        server = created_servers[0]
+        self.assertEqual(server.fileno(), -1)
+        self.assertIn(
+            f"http://127.0.0.1:{server.server_port}/",
+            output.getvalue(),
+        )
+        self.assertIs(signal.getsignal(signal.SIGTERM), previous_handler)
 
     def test_audit_returns_the_existing_versioned_report_schema(self) -> None:
         status, headers, body = self.request(

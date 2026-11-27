@@ -9,6 +9,10 @@ if (!Number.isInteger(apiPort) || apiPort < 1 || apiPort > 65535) {
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    outDir: '../src/fermah_preflight/web',
+    emptyOutDir: true,
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,
