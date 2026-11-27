@@ -35,5 +35,16 @@ For a packaged production dashboard, `npm run build` writes the static bundle
 into the Python package resource directory. The installed Python application
 serves those files with the API; end users do not need Node.js or npm.
 
+To build the static sample-data demo separately, run:
+
+```powershell
+npm run build:demo
+```
+
+This writes the demo bundle to `frontend/dist`. It uses fixed synthetic data,
+does not contact the Python API, and does not scan the computer viewing it.
+The persistent demo banner and sample-only labels distinguish it from the
+normal local dashboard.
+
 The UI uses the dependencies already listed in `package.json`; icons are inline
 SVGs and no component library is required.

@@ -368,6 +368,41 @@
   margin-left: 252px;
 }
 
+.demo-banner {
+  position: sticky;
+  z-index: 6;
+  top: 0;
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 18px;
+  border-bottom: 1px solid rgba(211, 183, 121, 0.42);
+  color: #241d0e;
+  background: #e8c878;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.75px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.app-shell--demo .topbar {
+  position: relative;
+  top: auto;
+}
+
+.environment-badge--demo .environment-dot {
+  background: var(--warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 12%, transparent);
+}
+
+.sample-results-indicator {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+}
+
 .topbar {
   position: sticky;
   z-index: 5;

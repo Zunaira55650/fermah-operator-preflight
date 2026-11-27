@@ -10,7 +10,10 @@ import {
   type DiagnosticStatus,
   type DiagnosticStatusCounts,
 } from './api'
+import { demoAuditReport } from './demoData'
 import './App.css'
+
+const isDemoMode = import.meta.env.MODE === 'demo'
 
 type SectionId =
   | 'overview'
@@ -339,12 +342,14 @@ function Icon({
 function Sidebar({
   activeSection,
   connectionState,
+  demoMode,
   isOpen,
   onNavigate,
   onClose,
 }: {
   activeSection: SectionId
   connectionState: ApiConnectionState
+  demoMode: boolean
   isOpen: boolean
   onNavigate: (section: SectionId) => void
   onClose: () => void
@@ -390,7 +395,9 @@ function Sidebar({
           </span>
           <span className="workspace-copy">
             <span className="workspace-label">WORKSPACE</span>
-            <span className="workspace-name">Local environment</span>
+            <span className="workspace-name">
+              {demoMode ? 'Synthetic sample' : 'Local environment'}
+            </span>
           </span>
         </div>
 
@@ -421,17 +428,23 @@ function Sidebar({
               <Icon name="shield" size={16} />
             </span>
             <div>
-              <p className="privacy-title">Local by design</p>
-              <p className="privacy-copy">No data leaves this workspace.</p>
+              <p className="privacy-title">
+                {demoMode ? 'Synthetic sample data' : 'Local by design'}
+              </p>
+              <p className="privacy-copy">
+                {demoMode ? 'No system scan is performed.' : 'No data leaves this workspace.'}
+              </p>
             </div>
-            <span
-              aria-label={`Local API ${connectionState}`}
-              className={`privacy-indicator privacy-indicator--${connectionState}`}
-            />
+            {!demoMode && (
+              <span
+                aria-label={`Local API ${connectionState}`}
+                className={`privacy-indicator privacy-indicator--${connectionState}`}
+              />
+            )}
           </div>
           <div className="sidebar-meta">
             <span>OPERATOR PREFLIGHT</span>
-            <span>LOCAL AUDIT · READ ONLY</span>
+            <span>{demoMode ? 'SYNTHETIC DEMO · NO SCAN' : 'LOCAL AUDIT · READ ONLY'}</span>
           </div>
         </div>
       </aside>
@@ -443,6 +456,7 @@ function Topbar({
   title,
   theme,
   connectionState,
+  demoMode,
   menuOpen,
   onMenu,
   onToggleTheme,
@@ -450,6 +464,7 @@ function Topbar({
   title: string
   theme: 'dark' | 'light'
   connectionState: ApiConnectionState
+  demoMode: boolean
   menuOpen: boolean
   onMenu: () => void
   onToggleTheme: () => void
@@ -472,21 +487,28 @@ function Topbar({
         <span className="breadcrumb-current">{title}</span>
       </div>
       <div className="topbar-actions">
-        <div
-          aria-live="polite"
-          className={`environment-badge environment-badge--${connectionState}`}
-        >
-          <span className="environment-dot" />
-          <span>LOCAL API</span>
-          <span className="environment-divider" />
-          <span className="environment-status">
-            {connectionState === 'checking'
-              ? 'CHECKING'
-              : connectionState === 'connected'
-                ? 'CONNECTED'
-                : 'NOT CONNECTED'}
-          </span>
-        </div>
+        {demoMode ? (
+          <div className="environment-badge environment-badge--demo">
+            <span className="environment-dot" />
+            <span>SAMPLE DATA</span>
+          </div>
+        ) : (
+          <div
+            aria-live="polite"
+            className={`environment-badge environment-badge--${connectionState}`}
+          >
+            <span className="environment-dot" />
+            <span>LOCAL API</span>
+            <span className="environment-divider" />
+            <span className="environment-status">
+              {connectionState === 'checking'
+                ? 'CHECKING'
+                : connectionState === 'connected'
+                  ? 'CONNECTED'
+                  : 'NOT CONNECTED'}
+            </span>
+          </div>
+        )}
         <span aria-hidden="true" className="topbar-separator" />
         <button
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
@@ -530,81 +552,97 @@ function PageHeading({
 function AuditEmptyState({
   auditError,
   auditState,
+  demoMode,
   report,
   onStart,
   onDownload,
 }: {
   auditError: string
   auditState: AuditState
+  demoMode: boolean
   report: AuditReport | null
   onStart: () => void
   onDownload: () => void
 }) {
   const isLoading = auditState === 'loading'
-  const heading = isLoading
-    ? 'Collecting local diagnostics'
-    : report === null
-      ? 'No scan performed yet'
-      : 'Audit report received'
+  const heading = demoMode
+    ? 'Sample audit results'
+    : isLoading
+      ? 'Collecting local diagnostics'
+      : report === null
+        ? 'No scan performed yet'
+        : 'Audit report received'
 
   return (
     <section aria-labelledby="audit-state-title" className="audit-hero">
       <div className="audit-hero-content">
         <div className="hero-label">
           <span className="hero-label-dot" />
-          {isLoading
-            ? 'RUNNING LOCAL AUDIT'
-            : report === null
-              ? 'INITIAL WORKSPACE'
-              : 'LATEST LOCAL AUDIT'}
+          {demoMode
+            ? 'SYNTHETIC DEMO DATA'
+            : isLoading
+              ? 'RUNNING LOCAL AUDIT'
+              : report === null
+                ? 'INITIAL WORKSPACE'
+                : 'LATEST LOCAL AUDIT'}
         </div>
         <h2 id="audit-state-title">{heading}</h2>
         <p className="audit-hero-description">
-          {isLoading
-            ? 'The local diagnostic engine is gathering observed environment facts. This can take a short while.'
-            : report === null
-              ? 'Start with a clear, local picture of your operator environment. Nothing is collected until you choose to run an audit.'
-              : `${report.summary.total_checks} checks returned. Results describe observations only; readiness remains not assessed.`}
+          {demoMode
+            ? 'These illustrative results are fixed sample data, not a scan of your computer. Readiness remains not assessed.'
+            : isLoading
+              ? 'The local diagnostic engine is gathering observed environment facts. This can take a short while.'
+              : report === null
+                ? 'Start with a clear, local picture of your operator environment. Nothing is collected until you choose to run an audit.'
+                : `${report.summary.total_checks} checks returned. Results describe observations only; readiness remains not assessed.`}
         </p>
         <div className="hero-action-row">
-          <button
-            aria-busy={isLoading}
-            className="primary-button"
-            disabled={isLoading}
-            onClick={onStart}
-            type="button"
-          >
-            <span>
-              {isLoading
-                ? 'Running audit…'
-                : report === null
-                  ? 'Start an audit'
-                  : 'Run another audit'}
+          {demoMode ? (
+            <span className="sample-results-indicator" role="status">
+              Sample results are shown below
             </span>
-            {isLoading
-              ? <span aria-hidden="true" className="loading-spinner" />
-              : <Icon name="arrow" size={16} />}
-          </button>
-          {report !== null && (
-            <button
-              className="secondary-button download-button"
-              onClick={onDownload}
-              type="button"
-            >
-              <Icon name="download" size={16} />
-              <span>Download report</span>
-            </button>
+          ) : (
+            <>
+              <button
+                aria-busy={isLoading}
+                className="primary-button"
+                disabled={isLoading}
+                onClick={onStart}
+                type="button"
+              >
+                <span>
+                  {isLoading
+                    ? 'Running audit…'
+                    : report === null
+                      ? 'Start an audit'
+                      : 'Run another audit'}
+                </span>
+                {isLoading
+                  ? <span aria-hidden="true" className="loading-spinner" />
+                  : <Icon name="arrow" size={16} />}
+              </button>
+              {report !== null && (
+                <button
+                  className="secondary-button download-button"
+                  onClick={onDownload}
+                  type="button"
+                >
+                  <Icon name="download" size={16} />
+                  <span>Download report</span>
+                </button>
+              )}
+              <span className="hero-action-note">
+                {report === null ? 'Local diagnostics · read-only' : 'Latest report stays in this session'}
+              </span>
+            </>
           )}
-          <span className="hero-action-note">
-            {report === null ? 'Local diagnostics · read-only' : 'Latest report stays in this session'}
-          </span>
         </div>
         {auditError && (
           <p className="audit-error" role="alert">
             {auditError}
           </p>
         )}
-        {auditState === 'success' && report !== null && (
+        {!demoMode && auditState === 'success' && report !== null && (
           <p className="audit-success" role="status">
             Audit complete. The report contains observed checks; no readiness claim is made.
           </p>
@@ -621,16 +659,20 @@ function AuditEmptyState({
         <span className="orbit-core">
           <Icon name="brand" size={35} />
         </span>
-        <span className="orbit-caption">LOCAL · READ-ONLY</span>
+        <span className="orbit-caption">
+          {demoMode ? 'SYNTHETIC SAMPLE' : 'LOCAL · READ-ONLY'}
+        </span>
       </div>
     </section>
   )
 }
 
 function DiagnosticOverview({
+  demoMode,
   report,
   onNavigate,
 }: {
+  demoMode: boolean
   report: AuditReport | null
   onNavigate: (section: SectionId) => void
 }) {
@@ -638,9 +680,15 @@ function DiagnosticOverview({
     <section aria-labelledby="diagnostic-overview-title" className="diagnostics-section">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">{report === null ? 'AUDIT SCOPE' : 'AUDIT RESULTS'}</p>
+          <p className="eyebrow">
+            {demoMode ? 'SYNTHETIC SAMPLE' : report === null ? 'AUDIT SCOPE' : 'AUDIT RESULTS'}
+          </p>
           <h2 id="diagnostic-overview-title">
-            {report === null ? 'What will be checked' : 'Checks in the latest audit'}
+            {demoMode
+              ? 'Illustrative sample checks'
+              : report === null
+                ? 'What will be checked'
+                : 'Checks in the latest audit'}
           </h2>
         </div>
         <span className="section-meta">6 DIAGNOSTIC AREAS</span>
@@ -661,7 +709,9 @@ function DiagnosticOverview({
               </span>
               <span className="diagnostic-copy">
                 <span className="diagnostic-title">{section.label}</span>
-                <span className="diagnostic-summary">{summary}</span>
+                <span className="diagnostic-summary">
+                  {demoMode ? summary.replace('Local', 'Example') : summary}
+                </span>
               </span>
               <span className="diagnostic-status">
                 {report === null
@@ -796,13 +846,19 @@ function AuditChecksPanel({
   )
 }
 
-function AuditSummary({ report }: { report: AuditReport | null }) {
+function AuditSummary({
+  demoMode,
+  report,
+}: {
+  demoMode: boolean
+  report: AuditReport | null
+}) {
   return (
     <section aria-labelledby="audit-summary-title" className="audit-summary">
       <div className="summary-heading">
         <div>
-          <p className="eyebrow">REPORT SUMMARY</p>
-          <h2 id="audit-summary-title">Audit status</h2>
+          <p className="eyebrow">{isDemoMode ? 'SYNTHETIC REPORT SUMMARY' : 'REPORT SUMMARY'}</p>
+          <h2 id="audit-summary-title">{isDemoMode ? 'Sample check statuses' : 'Audit status'}</h2>
         </div>
         <span className="summary-total">
           {report === null
@@ -810,7 +866,10 @@ function AuditSummary({ report }: { report: AuditReport | null }) {
             : `${report.summary.total_checks} ${report.summary.total_checks === 1 ? 'check' : 'checks'}`}
         </span>
       </div>
-      <div aria-label="Audit status counts" className="summary-grid">
+      <div
+        aria-label={demoMode ? 'Sample status counts' : 'Audit status counts'}
+        className="summary-grid"
+      >
         {diagnosticStatuses.map((status) => (
           <div className={`summary-card summary-card--${status.toLowerCase()}`} key={status}>
             <span className="summary-label">{status}</span>
@@ -824,16 +883,26 @@ function AuditSummary({ report }: { report: AuditReport | null }) {
   )
 }
 
-function ReportPanel({ report }: { report: AuditReport | null }) {
+function ReportPanel({
+  demoMode,
+  report,
+}: {
+  demoMode: boolean
+  report: AuditReport | null
+}) {
   return (
     <section aria-labelledby="report-panel-title" className="report-panel">
       <div className="panel-heading">
         <div>
           <p className="eyebrow">REPORT</p>
-          <h2 id="report-panel-title">Audit report</h2>
+          <h2 id="report-panel-title">{demoMode ? 'Sample report' : 'Audit report'}</h2>
         </div>
         <span className="pending-tag">
-          {report === null ? 'AWAITING FIRST AUDIT' : 'LATEST REPORT'}
+          {demoMode
+            ? 'SYNTHETIC SAMPLE'
+            : report === null
+              ? 'AWAITING FIRST AUDIT'
+              : 'LATEST REPORT'}
         </span>
       </div>
       {report === null ? (
@@ -844,7 +913,9 @@ function ReportPanel({ report }: { report: AuditReport | null }) {
           <div>
             <p className="report-empty-title">Your report will appear here</p>
             <p className="report-empty-copy">
-              Run a local audit to view its timestamp and structured findings.
+              {demoMode
+                ? 'Synthetic sample results will appear here.'
+                : 'Run a local audit to view its timestamp and structured findings.'}
             </p>
           </div>
         </div>
@@ -854,27 +925,45 @@ function ReportPanel({ report }: { report: AuditReport | null }) {
             <Icon name="report" size={22} />
           </span>
           <div className="report-latest-copy">
-            <p className="report-empty-title">Unified operator audit</p>
-            <p className="report-empty-copy">
-              {report.summary.total_checks} checks · schema {report.schema_version}
+            <p className="report-empty-title">
+              {demoMode ? 'Illustrative sample findings' : 'Unified operator audit'}
             </p>
-            <time dateTime={report.generated_at}>
-              {formatAuditTimestamp(report.generated_at)}
-            </time>
+            <p className="report-empty-copy">
+              {demoMode
+                ? `${report.summary.total_checks} synthetic checks · no system scan`
+                : `${report.summary.total_checks} checks · schema ${report.schema_version}`}
+            </p>
+            {!demoMode && (
+              <time dateTime={report.generated_at}>
+                {formatAuditTimestamp(report.generated_at)}
+              </time>
+            )}
           </div>
         </div>
       )}
       <div className="report-panel-footer">
         <span>
-          {report === null ? 'NO REPORTS GENERATED YET' : 'CURRENT SESSION ONLY'}
+          {demoMode
+            ? 'SAMPLE DATA ONLY'
+            : report === null
+              ? 'NO REPORTS GENERATED YET'
+              : 'CURRENT SESSION ONLY'}
         </span>
-        <span className="footer-lock"><Icon name="shield" size={13} /> PRIVATE BY DEFAULT</span>
+        {!demoMode && (
+          <span className="footer-lock"><Icon name="shield" size={13} /> PRIVATE BY DEFAULT</span>
+        )}
       </div>
     </section>
   )
 }
 
-function ReadinessPanel({ report }: { report: AuditReport | null }) {
+function ReadinessPanel({
+  demoMode,
+  report,
+}: {
+  demoMode: boolean
+  report: AuditReport | null
+}) {
   return (
     <aside aria-labelledby="readiness-title" className="readiness-panel">
       <div className="readiness-topline">
@@ -889,7 +978,11 @@ function ReadinessPanel({ report }: { report: AuditReport | null }) {
       <div className="readiness-rule" />
       <div className="readiness-note">
         <span className="readiness-note-dot" />
-        <span>Readiness remains unknown, even after diagnostic checks run.</span>
+        <span>
+          {demoMode
+            ? 'Sample checks do not establish readiness.'
+            : 'Readiness remains unknown, even after diagnostic checks run.'}
+        </span>
       </div>
     </aside>
   )
@@ -898,12 +991,14 @@ function ReadinessPanel({ report }: { report: AuditReport | null }) {
 function OverviewPage({
   auditError,
   auditState,
+  demoMode,
   report,
   onStart,
   onNavigate,
 }: {
   auditError: string
   auditState: AuditState
+  demoMode: boolean
   report: AuditReport | null
   onStart: () => void
   onNavigate: (section: SectionId) => void
@@ -913,19 +1008,28 @@ function OverviewPage({
       <PageHeading
         aside={
           <div className="last-audit">
-            <span className="last-audit-label">LAST AUDIT</span>
+            <span className="last-audit-label">{demoMode ? 'SAMPLE DATA' : 'LAST AUDIT'}</span>
             <span className="last-audit-value">
-              {report === null ? 'Never' : formatAuditTimestamp(report.generated_at)}
+              {demoMode
+                ? 'Synthetic example'
+                : report === null
+                  ? 'Never'
+                  : formatAuditTimestamp(report.generated_at)}
             </span>
           </div>
         }
-        description="A thoughtful starting point for understanding your local prover environment."
-        eyebrow="OPERATOR CONSOLE  /  LOCAL PREFLIGHT"
+        description={
+          demoMode
+            ? 'Illustrative sample results only; this site does not scan your computer.'
+            : 'A thoughtful starting point for understanding your local prover environment.'
+        }
+        eyebrow={demoMode ? 'DEMO  /  SAMPLE RESULTS' : 'OPERATOR CONSOLE  /  LOCAL PREFLIGHT'}
         title="Operator overview"
       />
       <AuditEmptyState
         auditError={auditError}
         auditState={auditState}
+        demoMode={demoMode}
         onDownload={() => {
           if (report !== null) {
             downloadAuditReport(report)
@@ -934,8 +1038,8 @@ function OverviewPage({
         onStart={onStart}
         report={report}
       />
-      <AuditSummary report={report} />
-      <DiagnosticOverview onNavigate={onNavigate} report={report} />
+      <AuditSummary demoMode={demoMode} report={report} />
+      <DiagnosticOverview demoMode={demoMode} onNavigate={onNavigate} report={report} />
       <section aria-labelledby="audit-checks-title" className="section-results review-section">
         <div className="section-results-heading">
           <div>
@@ -946,14 +1050,18 @@ function OverviewPage({
         <AuditChecksPanel checks={report?.checks ?? []} hasReport={report !== null} />
       </section>
       <div className="overview-lower">
-        <ReportPanel report={report} />
-        <ReadinessPanel report={report} />
+        <ReportPanel demoMode={demoMode} report={report} />
+        <ReadinessPanel demoMode={demoMode} report={report} />
       </div>
       <div className="local-note">
         <span className="local-note-icon"><Icon name="shield" size={15} /></span>
         <span>
-          <strong>Local-first, by design.</strong> No Fermah service is contacted.
-          Configuration values and secrets are never displayed.
+          {demoMode ? (
+            <><strong>Synthetic sample only.</strong> No system scan is performed; no compatibility or readiness is implied.</>
+          ) : (
+            <><strong>Local-first, by design.</strong> No Fermah service is contacted.
+              Configuration values and secrets are never displayed.</>
+          )}
         </span>
       </div>
     </>
@@ -961,10 +1069,12 @@ function OverviewPage({
 }
 
 function SectionPage({
+  demoMode,
   section,
   report,
   onBack,
 }: {
+  demoMode: boolean
   section: SectionInfo
   report: AuditReport | null
   onBack: () => void
@@ -975,9 +1085,17 @@ function SectionPage({
   return (
     <>
       <PageHeading
-        description={section.description}
-        eyebrow={`DIAGNOSTICS  /  ${section.label.toUpperCase()}`}
-        title={section.title}
+        description={
+          demoMode
+            ? `Synthetic sample data for ${section.label.toLowerCase()}; no system scan was performed.`
+            : section.description
+        }
+        eyebrow={`${demoMode ? 'DEMO SAMPLE' : 'DIAGNOSTICS'}  /  ${section.label.toUpperCase()}`}
+        title={
+          demoMode && section.id === 'security'
+            ? 'Security review'
+            : section.title
+        }
       />
       {report === null ? (
         <section aria-labelledby="section-empty-title" className="section-empty-panel">
@@ -987,8 +1105,9 @@ function SectionPage({
           <span className="section-status">NOT ASSESSED</span>
           <h2 id="section-empty-title">No diagnostic data yet</h2>
           <p>
-            This area remains unassessed until a local audit returns results.
-            No values are inferred or filled in.
+            {demoMode
+              ? 'No sample checks are provided for this area.'
+              : 'This area remains unassessed until a local audit returns results. No values are inferred or filled in.'}
           </p>
           <button className="secondary-button" onClick={onBack} type="button">
             <span>Return to overview</span>
@@ -999,7 +1118,7 @@ function SectionPage({
         <section aria-labelledby="section-results-title" className="section-results">
           <div className="section-results-heading">
             <div>
-              <p className="eyebrow">LATEST AUDIT</p>
+              <p className="eyebrow">{demoMode ? 'SYNTHETIC SAMPLE' : 'LATEST AUDIT'}</p>
               <h2 id="section-results-title">{section.label} checks</h2>
             </div>
             <div aria-label={`${checks.length} checks`} className="section-counts">
@@ -1036,13 +1155,19 @@ function App() {
   const [activeSection, setActiveSection] = useState<SectionId>('overview')
   const [theme, setTheme] = useState<'dark' | 'light'>('dark')
   const [connectionState, setConnectionState] =
-    useState<ApiConnectionState>('checking')
+    useState<ApiConnectionState>(isDemoMode ? 'disconnected' : 'checking')
   const [auditState, setAuditState] = useState<AuditState>('idle')
   const [auditError, setAuditError] = useState('')
-  const [report, setReport] = useState<AuditReport | null>(null)
+  const [report, setReport] = useState<AuditReport | null>(
+    isDemoMode ? demoAuditReport : null,
+  )
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
   useEffect(() => {
+    if (isDemoMode) {
+      return
+    }
+
     let active = true
     const refreshConnection = () => {
       void checkApiHealth()
@@ -1090,6 +1215,10 @@ function App() {
   }
 
   async function runAudit() {
+    if (isDemoMode) {
+      return
+    }
+
     setAuditState('loading')
     setAuditError('')
     try {
@@ -1111,18 +1240,25 @@ function App() {
   }
 
   return (
-    <div className="app-shell" data-theme={theme}>
+    <div className={`app-shell${isDemoMode ? ' app-shell--demo' : ''}`} data-theme={theme}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <Sidebar
         activeSection={activeSection}
         connectionState={connectionState}
+        demoMode={isDemoMode}
         isOpen={mobileNavOpen}
         onClose={() => setMobileNavOpen(false)}
         onNavigate={navigateTo}
       />
       <div className="app-main">
+        {isDemoMode && (
+          <div className="demo-banner" role="status">
+            DEMO — SYNTHETIC SAMPLE DATA — NO SYSTEM SCAN PERFORMED
+          </div>
+        )}
         <Topbar
           connectionState={connectionState}
+          demoMode={isDemoMode}
           menuOpen={mobileNavOpen}
           onMenu={() => setMobileNavOpen((open) => !open)}
           onToggleTheme={() =>
@@ -1136,6 +1272,7 @@ function App() {
             <OverviewPage
               auditError={auditError}
               auditState={auditState}
+              demoMode={isDemoMode}
               onNavigate={navigateTo}
               onStart={() => void runAudit()}
               report={report}
@@ -1143,13 +1280,14 @@ function App() {
           ) : (
             <SectionPage
               onBack={() => navigateTo('overview')}
+              demoMode={isDemoMode}
               report={report}
               section={sectionInfo[activeSection]}
             />
           )}
           <footer className="page-footer">
             <span>FERMAH OPERATOR PREFLIGHT</span>
-            <span>LOCAL API · LOOPBACK ONLY</span>
+            <span>{isDemoMode ? 'SYNTHETIC DATA · NO SYSTEM SCAN' : 'LOCAL API · LOOPBACK ONLY'}</span>
           </footer>
         </main>
       </div>
