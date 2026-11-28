@@ -461,3 +461,13 @@ npm run build
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for project status and the `docs/`
 directory for requirements, architecture, and security notes.
+
+## License
+
+Fermah Operator Preflight is proprietary software. Free personal use
+and internal business use are permitted under the terms in the LICENSE file.
+Read LICENSE in the repository root before using the software.
+
+Third-party components retain their original licenses. React, React DOM
+and Scheduler are MIT-licensed. Their notices are provided in
+src/fermah_preflight/THIRD_PARTY_NOTICES.txt.

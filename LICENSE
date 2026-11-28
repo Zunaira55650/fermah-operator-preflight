@@ -1,0 +1,92 @@
+FERMAH OPERATOR PREFLIGHT PROPRIETARY LICENSE
+Version 1.0 - 2026
+
+IMPORTANT
+This license applies only to original components for which the
+Licensor has the necessary rights. Third-party components remain
+subject to their respective licenses.
+
+1. DEFINITIONS
+
+"Software" means the original Fermah Operator Preflight source code,
+compiled application and associated documentation.
+
+"Licensor" means the copyright owner or authorized rights holder.
+
+"You" means the individual or legal entity using the Software.
+
+2. LIMITED PERMISSION
+
+The Licensor grants you a limited, non-exclusive, worldwide,
+royalty-free, non-transferable and non-sublicensable permission
+to download, install and run an unmodified copy of the Software.
+
+This permission allows free personal use and internal business use
+for diagnostics on infrastructure that you own or operate.
+
+3. RESTRICTIONS
+
+Except for the permissions expressly granted under this license
+and the GitHub exception in section 4, you may not:
+
+- Modify, adapt, translate or create derivative works.
+- Redistribute, sublicense, sell, rent or lease the Software.
+- Provide the Software to third parties as a hosted service.
+- Remove or alter copyright or proprietary notices.
+- Claim ownership of the Software or imply official Fermah endorsement.
+
+You may make copies reasonably necessary for installation and backup,
+provided applicable notices are retained.
+
+4. PUBLIC GITHUB REPOSITORY EXCEPTION
+
+Where the Software is hosted in a public GitHub repository,
+users retain the rights granted by GitHub Terms of Service,
+Section D.5, including viewing and forking the repository through
+GitHub's Service using its available functionality.
+
+This narrow permission does not grant additional rights to use,
+modify, distribute, sublicense or sell the Software outside
+the permissions provided by GitHub and this license.
+
+5. THIRD-PARTY COMPONENTS
+
+Third-party components are not relicensed under these terms.
+Their original license conditions continue to apply.
+
+React, React DOM and Scheduler are covered by the MIT License.
+Their copyright and permission notices are supplied separately
+in THIRD_PARTY_NOTICES.txt.
+
+6. OWNERSHIP
+
+All rights not expressly granted remain reserved by their
+respective rights holders. No ownership is transferred.
+
+7. NO OFFICIAL AFFILIATION
+
+This is an independent, unofficial community project.
+It is not an official Fermah product and is not endorsed,
+certified or guaranteed by Fermah.
+
+8. DISCLAIMER OF WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, TO THE MAXIMUM EXTENT PERMITTED BY LAW.
+
+9. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSOR
+SHALL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL OR
+CONSEQUENTIAL DAMAGES ARISING FROM USE OF THE SOFTWARE.
+
+10. TERMINATION
+
+This permission terminates automatically if you materially breach
+these terms. Upon termination, you must stop using the Software
+and delete copies in your possession, subject to applicable law.
+
+11. OTHER RIGHTS
+
+Nothing in this license limits rights that cannot legally be
+restricted under applicable law.
